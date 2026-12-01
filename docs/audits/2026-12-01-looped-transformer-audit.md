@@ -56,3 +56,10 @@ Git commit 只证明代码进入 main，不等于 GitHub Pages 已部署。Pages
 对知识关系图、研究问答、归档和学习指南做了页面文案回查：将“Connecting the Dots / 知识星图”等不具功能信息的名称改为“知识关系图”，将图谱统计从旧的 12 篇 / 53 节点更新为 17 篇 / 77 节点；将 Study QA 的静态进度数更新为 43 道题。同步修正图谱 JS 的动态计数和关联概念标题，避免加载前后出现不同语言或旧计数。
 
 本次只调整名称、说明和当前数据计数，不改变 Guide 的阅读步骤、研究分类、图谱 schema 或 QA 评估边界。复核 16 篇历史正文与本篇新文的导航/元数据映射；17 个 visual wrapper、17 个 Graph article、17 个 QA documents、194 个 chunks、43 个 questions 均保持一致。文章标题、visual lesson、wrapper 和 QA document 标题已统一。
+
+## Pages 部署状态核验（2026-12-01 09:47 ET）
+
+- 已确认仓库为公开仓库、默认分支为 `main`，当前可见提交头为 `d6974371545a942484b551b012bac0550600c62e`；连接器返回 push 权限。
+- 对该提交查询到的 commit status 列表为空；当前可用 GitHub 连接器未提供 main push 对应的 Pages workflow run 列表，不能据此判断构建成功或失败。
+- 按 `docs/_config.yml` 的 `url` 与 `baseurl` 推导出文章、交互图、知识图谱和 Study QA 的预期 Pages 路径；本次外部访问检查未能取得这些页面的可读响应。
+- **结论：GitHub 源文件和 commit 已确认；GitHub Pages 构建/部署状态未核实，不宣称页面已上线。** 需要在仓库 Settings → Pages / Actions 中查看最近一次 Pages deployment，或在页面可访问后再做端到端验证。
