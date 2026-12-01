@@ -15,7 +15,7 @@ permalink: /selection-history/
 |---|---|---|
 | **Inkling 2 Mini** | [Thinking Machines 模型卡](https://thinkingmachines.ai/model-card/inkling-2-mini/)，2026-11-20；[官方公告](https://thinkingmachines.ai/news/) | 作为近期开放权重产品入选。24 层、12 层循环三次、MoE active parameters、1M context、量化和本地 Serving 信息完整；但模型卡自报评测不等于独立对照，不能单独代表整个领域。 |
 | **SenseNova-Loop-9B** | [官方仓库](https://github.com/OpenSenseNova/SenseNova-Loop)，2026-11-17；AWQ/GGUF 11-18 更新 | 入选作为另一种开放权重产品。32 层/56 次执行、mHC、Hybrid Attention、缓存估算和 vLLM/SGLang PR 可查；但引擎支持分支化、版本兼容和多模态路径仍需单独验证。 |
-| **GLM-5.4 Loop Transformer** | [Z.ai 公告](https://z.ai/blog/glm-5.4)，2026-11-23 | 入选作厂商架构对照。28/78 层共享两次、per-token gate、稀疏 KV 复用是有价值的一手描述；但旗舰权重和标准 API 尚未公开，30B 等参数消融不能替代旗舰独立 Benchmark，因此不是 On-prem 目标。 |
+| **GLM-5.4 Loop Transformer** | [Z.ai 公告](https://z.ai/blog/glm-5.4)，2026-11-23 | 入选作厂商架构对照。28 层共享块执行两次、per-token gate、稀疏 KV 复用是有价值的一手描述；但旗舰权重和标准 API 尚未公开，30B 等参数消融不能替代旗舰独立 Benchmark，因此不是 On-prem 目标。 |
 | **Loop-Count Schedules** | [arXiv:2611.29704](https://arxiv.org/abs/2611.29704)，2026-11-22；[代码与权重](https://github.com/kvoyager/gatedloop-transformer) | 入选训练机制对照。46M–110M、2B tokens、单 RTX 5080、13 组实验和逐轮 gate traces 可复查；但规模较小，且不同采样范围同时改变下界、上界和均值，因果解释需谨慎。 |
 | **ARLoop / Loopback / Rectified Looped Transformer** | [ARLoop](https://arxiv.org/abs/2611.05234)，2026-11-03；[Loopback](https://arxiv.org/abs/2611.07226)，2026-11-04；[Rectified](https://arxiv.org/abs/2611.16265)，2026-11-12 | 合并为一个研究候选组而不是一篇共同论文：分别改变深度残差读取、更新记忆接口、循环反馈轨迹。它们有公开论文，ARLoop 与 Loopback 有代码；但各自解决不同子问题，单独任何一篇都不足以覆盖模型到 Serving 的全链路。 |
 

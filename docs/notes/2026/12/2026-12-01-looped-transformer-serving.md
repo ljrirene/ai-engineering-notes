@@ -109,7 +109,7 @@ D_{\mathrm{exec}}=P+RK+C
 | **Inkling 2 Mini**，Thinking Machines Lab，2026-11-20 | 24 层 decoder，中间 12 层执行三次；MoE 每层 top-8 / 128 experts；总参数 26.4B，active 5.4B（含循环） | Apache 2.0 权重；约 20GB 混合 NVFP4/MXFP8 checkpoint；官方列出 vLLM、SGLang 等本地路径，建议至少 32GB VRAM | 1M context 是模型支持上限，不等于 1M token、并发请求在任意 32GB GPU 上都能跑；量化格式与 Kernel 对 GPU 架构敏感 |
 | **SenseNova-Loop-9B**，商汤，2026-11-17；AWQ/GGUF 于 11-18 更新 | 32 个不同 decoder layers；[4,28) 的 24 层共享块执行两次，总计 56 次层执行；两条 mHC 残差流；每四层为 3 个 linear attention + 1 个 full attention | Apache 2.0；公开 BF16、AWQ 4-bit、GGUF；512K context；官方估算 256K、8-bit KV 约 15 GiB，4-bit KV 约 12 GiB | vLLM PR #64832 和 SGLang PR #47281 是专门分支，不等于所有主线版本已完整支持；README 明确指出 vLLM 路径先支持 BF16 文本，不能假定 AWQ、多模态和长上下文都已验证 |
 | **Ouro-1.4B / 2.6B**，ByteDance，2025-10-29 首发 | 分别使用 24 / 48 层共享堆栈，默认四轮；训练了可学习退出分布，推理时可按阈值提前退出 | Apache 2.0；训练 7.7T tokens；公开权重和研究代码 | 官方项目页说明 vLLM 原生支持在 v0.26.0 后被移除，v0.27.0+ 不再原生加载；旧版 Pin 不是长期生产方案 |
-| **GLM-5.4 Loop Transformer**，Z.ai，2026-11-23 | 以预训练 GLM-5 为基础，将 78 层中的 28 层作为共享块执行两次；每 token 的门控控制第二轮更新；第二轮复用第一轮的稀疏 KV 索引并增加局部窗口 | 厂商称约 750B 总参数；截至 2026-12-01 未找到可下载公开权重，官方公告称完成安全加固后再开放权重，公开 API 也仍待开放 | 官方公布的 30B 等参数消融不能替代 750B 旗舰模型的独立 Benchmark；“达到 2T–3T 模型水平”是厂商主张，不能作为已验证行业结论 |
+| **GLM-5.4 Loop Transformer**，Z.ai，2026-11-23 | 以预训练 GLM-5 为基础，将 28 层作为共享块执行两次（公告未公开完整基础模型层数）；每 token 的门控控制第二轮更新；第二轮复用第一轮的稀疏 KV 索引并增加局部窗口 | 厂商称约 750B 总参数；截至 2026-12-01 未找到可下载公开权重，官方公告称完成安全加固后再开放权重，公开 API 也仍待开放 | 官方公布的 30B 等参数消融不能替代 750B 旗舰模型的独立 Benchmark；“达到 2T–3T 模型水平”是厂商主张，不能作为已验证行业结论 |
 
 来源： [Inkling 2 Mini 模型卡](https://thinkingmachines.ai/model-card/inkling-2-mini/)；[SenseNova-Loop 官方仓库](https://github.com/OpenSenseNova/SenseNova-Loop)；[Ouro 项目页](https://ouro-llm.github.io/)；[Z.ai GLM-5.4 公告](https://z.ai/blog/glm-5.4)。
 
