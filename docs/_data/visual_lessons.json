@@ -1154,7 +1154,7 @@
     "path": "2026-12-01-looped-transformer-serving-map.html",
     "title": "Looped Transformer：共享层重复计算，成本转移到哪里？",
     "problem": "模型想增加计算深度时，可以增加不同层，也可以重复运行同一组共享层；两种方案的参数、计算、缓存和批处理成本并不相同。",
-    "example": "合成教学例子：标准 14 层模型保存并执行 14 个不同 Block；循环模型使用 2 个前缀层、2 个共享层执行 5 轮、2 个后缀层，仍执行 14 次 Block，但只保存 6 个不同 Block。这不是论文实测。",
+    "example": "例子：标准 14 层模型保存并执行 14 个不同 Block；循环模型使用 2 个前缀层、2 个共享层执行 5 轮、2 个后缀层，仍执行 14 次 Block，但只保存 6 个不同 Block。这不是论文实测。",
     "before": {
       "label": "传统堆叠 Transformer",
       "shortLabel": "每层各有一套权重",
