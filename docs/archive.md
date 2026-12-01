@@ -1,13 +1,13 @@
 ---
 layout: default
-title: Research Archive
+title: 研究归档
 permalink: /archive.html
 ---
 # 全部研究
 
 > 按日期查看研究文章、概要、关联文章及原理对照图。
 
-[知识星图]({{ '/knowledge-graph.html' | relative_url }}) · [Study QA]({{ '/study-qa/' | relative_url }}) · [选题记录]({{ '/selection-history/' | relative_url }}) · [Learning Guide]({{ '/learning-guide/' | relative_url }})
+[知识关系图]({{ '/knowledge-graph.html' | relative_url }}) · [研究问答]({{ '/study-qa/' | relative_url }}) · [选题记录]({{ '/selection-history/' | relative_url }}) · [学习指南]({{ '/learning-guide/' | relative_url }})
 
 <div class="research-archive">
 {% for s in site.data.studies %}

@@ -6,10 +6,10 @@ permalink: /knowledge-graph.html
 <link rel="stylesheet" href="{{ '/assets/knowledge-graph.css' | relative_url }}?v=5">
 <div class="kg-root">
   <header class="kg-hero">
-    <div class="kg-hero-top"><span class="kg-kicker"><span class="kg-live-dot"></span> 知识图谱</span><a class="kg-return" href="{{ '/study-qa/' | relative_url }}">开始问答 ↗</a></div>
-    <h1>Connecting the Dots</h1>
-    <p>Trace how research topics and technical concepts connect. Click a node to see the relationship and related articles.</p>
-    <div class="kg-overview"><span id="kg-stats">12 STUDIES · 53 NODES</span><span>点击节点查看详情</span></div>
+    <div class="kg-hero-top"><span class="kg-kicker"><span class="kg-live-dot"></span> 知识关系图</span><a class="kg-return" href="{{ '/study-qa/' | relative_url }}">研究问答 ↗</a></div>
+    <h1>知识关系图</h1>
+    <p>查看研究文章、核心概念、岗位技能、部署路径和学习方法之间的关系。选择节点可查看前置知识、相关文章和关系说明。</p>
+    <div class="kg-overview"><span id="kg-stats">17 篇文章 · 77 个节点</span><span>选择节点查看详情</span></div>
   </header>
   <section class="kg-explorer" aria-label="知识关系探索器">
     <div class="kg-toolbar">
@@ -27,9 +27,9 @@ permalink: /knowledge-graph.html
     <div class="kg-filters" id="kg-filters" role="group" aria-label="按知识节点类型筛选"></div>
     <div class="kg-stage">
       <div class="kg-canvas" id="kg-canvas">
-        <svg id="kg-svg" role="img" aria-label="交互式知识星图：点击节点查看关联"></svg>
+        <svg id="kg-svg" role="img" aria-label="交互式知识关系图：选择节点查看关联文章和概念"></svg>
         <div class="kg-stage-head"><span class="kg-stage-pill"><span class="kg-pulse"></span> <span id="kg-current-mode">简洁视图</span></span><span id="kg-count">正在准备知识关系…</span></div>
-        <div class="kg-stage-hint">✦ 拖拽节点 · 滚轮/双指缩放 · 点击探索关联</div>
+        <div class="kg-stage-hint">拖动节点调整位置 · 滚轮或双指缩放 · 选择节点查看关联</div>
       </div>
       <aside class="kg-info" id="kg-info" aria-live="polite"></aside>
     </div>

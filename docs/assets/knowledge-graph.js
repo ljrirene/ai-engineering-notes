@@ -114,7 +114,7 @@ function showDetails(){
  block(info,'div',labels[n.kind]||n.kind,'kg-kind');
  block(info,'h2',n.label);
  if(n.date)block(info,'div',n.date+' · '+(n.track==='onprem'?'On-prem':n.track==='hybrid'?'Controlled Hybrid':'On-prem / Controlled Hybrid'),'kg-meta');
- block(info,'p',n.description||'点击下方知识点继续探索相关技术。');
+ block(info,'p',n.description||'选择下方概念节点，查看关联文章与前置知识。');
  for(const [url,label] of [[n.url,'阅读完整研究 ↗'],[n.visual,'打开原理对照图 ↗']]){const path=safeUrl(url);if(path){const a=block(info,'a',label,'kg-read');a.href=path;}}
  const related=sourceEdges.filter(e=>e.source===n.id||e.target===n.id)
   .map(e=>({...e,other:byNode.get(e.source===n.id?e.target:e.source)})).filter(e=>e.other);
@@ -151,7 +151,7 @@ function showDetails(){
  }
 }
 function focusNode(n){if(!n)return;const t=d3.zoomIdentity.translate(W/2-n.x*.92,H/2-n.y*.92).scale(.92);root.transition().duration(600).call(zoom.transform,t);}
-function count(){const s=visibleNodes.length+' NODES · '+visibleEdges.length+' LINKS';byId('kg-count').textContent=s;byId('kg-stats').textContent=data.nodes.filter(n=>n.kind==='article').length+' STUDIES · '+data.nodes.length+' NODES';}
+function count(){const s=visibleNodes.length+' 个节点 · '+visibleEdges.length+' 条关系';byId('kg-count').textContent=s;byId('kg-stats').textContent=data.nodes.filter(n=>n.kind==='article').length+' 篇文章 · '+data.nodes.length+' 个节点';}
 const filters=byId('kg-filters');
 function updateFilters(){filters.replaceChildren();Object.entries(labels).forEach(([kind,label])=>{const b=block(filters,'button',label+' · '+sourceNodes.filter(n=>n.kind===kind).length,'kg-filter');b.type='button';b.setAttribute('aria-pressed',String(types.has(kind)));b.onclick=()=>{if(types.has(kind)&&types.size>1)types.delete(kind);else types.add(kind);updateFilters();render()};});}
 function setMode(next){mode=next;types=next==='study'?new Set(['article','concept','skill','deployment','guide']):new Set(['article','concept','deployment']);updateFilters();selected=null;render();root.transition().duration(600).call(zoom.transform,d3.zoomIdentity.translate(20,4).scale(.88));}
