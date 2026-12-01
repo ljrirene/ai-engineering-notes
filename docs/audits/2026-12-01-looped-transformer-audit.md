@@ -35,3 +35,17 @@ permalink: /audits/2026-12-01-looped-transformer-audit/
 ## 部署验证
 
 Git commit 只证明代码进入 main，不等于 GitHub Pages 已部署。Pages 构建状态与页面 URL 在提交后单独核验；若 Actions 尚在运行，通知中应标记为 pending，而不是宣称已上线。
+
+
+## 研究证据补充与一致性复核（2026-12-01）
+
+在原本跨来源文章与首轮页面构建完成后，补充核查了 2026-11-09 的一手论文 [Looping Deeper Without Growing the KV Cache / Looped CED](https://arxiv.org/abs/2611.13378)。该论文是循环深度与 Serving/KV 关系的核心证据，首版文章未将其机制和 552B Serving 证据单独拆开，故在**同一篇文章**内补入 CED 结构、encoder loop placement、stochastic recurrence depth、fixed-point 诊断、last-round KV 语义、4×GB200/8×H200 作者结果及其局限；没有新增第二篇文章。
+
+- 明确区分 90M–340M 小模型质量实验（作者匹配参数与 tokens，未匹配训练 FLOPs）和 552B 原始未循环训练权重的纯 Serving 成本测试。
+- 记录 552B 实验使用 SGLang commit da64c5cbb 与作者 plugin；本次未找到公开 plugin 仓库，不能宣称主线引擎已支持。
+- 补充 96GB 单卡无法装载 552B backbone 的资源边界，以及 8×H200 长上下文结果属于预分配 KV decode 测试的限制。
+- 视觉教程仍使用共享 visual-explainer 布局；旧方法与新方法同时显示，after 新增 CED 的 global-KV source、固定点训练和 last-round KV 步骤，没有切回 tabs。
+- Knowledge Graph 新增 2 个概念节点（CED global-KV source、fixed-point/last-round KV sharing）和 4 条有理由的 typed edges；保留 Paged Experts、ReplaySSM、KVGuard 的不同职责关系。
+- Study QA 从真实 Markdown 增补 4 个片段和 3 道题；总计 17 个 documents、194 个 chunks、43 道题。旧文索引与旧题未删除。
+- studies.yml 的 purpose/takeaway、贡献/创新边界和 related 说明同步修订；首页、归档继续从统一 studies.yml 渲染。未修改 Guide、共享 Layout、首页或归档模板。
+

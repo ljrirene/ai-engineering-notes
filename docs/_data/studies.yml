@@ -1,25 +1,26 @@
 - id: a-looped-transformer
   priority: "conditional"
-  why_priority: "循环深度是正在出现的模型架构方向，直接关联参数效率、推理成本、KV Cache 与 Serving 设计；但生产引擎支持和跨模型公平评测仍不成熟，值得深读与跟踪，不应默认视为生产架构。"
+  why_priority: "循环深度直接关联参数效率、推理成本、KV 管理与 Serving；Looped CED 给出跨层/跨轮 KV 共享的系统证据，但 552B 质量尚未验证、作者 plugin 未找到公开仓库，故值得深读而不应默认视为成熟生产架构。"
   date: "2026-12-01"
   title: "Looped Transformer：共享权重如何换来更深计算，代价转移到哪里？"
   topic: "模型架构与推理系统"
-  purpose: "增加 Transformer 计算深度可以堆叠新层，也可以重复执行共享层；两者在参数、计算、KV Cache 和批处理上的成本不同。"
-  takeaway: "你会学会拆分 unique parameters、执行深度、active parameters 和 KV 容量，并判断循环模型在 On-prem 与 Controlled Hybrid 中的部署条件。"
+  purpose: "循环层能以较少的不同权重增加每 token 计算深度，但缓存和重复执行会抬高 Serving 成本；Looped CED 进一步研究怎样让全局 KV 不随循环轮数增长。"
+  takeaway: "你会掌握参数量、执行 FLOPs、prefill/decode、跨层 KV 与跨轮终态缓存的区别，并判断固定点证据、推理引擎支持和 96GB/多卡部署条件。"
   contribution_type: "跨来源工程综合"
   contributions:
-    - "建立参数存储、执行深度、每 token 激活计算和 KV Cache 的分离核算框架，避免把权重共享误读成计算量同步下降。"
-    - "比较 Inkling 2 Mini、SenseNova Loop-9B、GLM-5.4、Ouro，以及 ARLoop、Loopback、Rectified、Loop-Count、LOTUS 和 CDB 的不同机制。"
-    - "把循环深度、残差反馈、KV 共享、动态批处理和请求级缓存安全映射到单卡与受控多 GPU Serving。"
-  innovation: "本篇不提出新算法；新增价值是把循环模型的参数共享、深度记忆、训练调度、KV 策略和 Serving 调度拆成独立设计轴，并明确它们的依赖关系与成本转移。"
-  innovation_boundary: "不是单篇论文或厂商联合架构。Universal Transformer 已研究共享深度；ARLoop、Loopback、RLT、LOTUS、Loop-Count 与 CDB 分别解决不同子问题。厂商 Benchmark 和论文结果均未由本站独立复现；GLM-5.4 旗舰权重截至研究日未公开。"
+    - "建立可比较的系统模型，把不同权重、执行深度、active parameters、训练/推理 FLOPs 和 KV 容量分开核算。"
+    - "比较 Inkling、SenseNova、GLM、Ouro、ARLoop、Loopback、RLT、Loop-Count、CDB 等不同的参数复用、残差反馈、循环调度与 Serving 路线。"
+    - "核实 Looped CED 论文的三项实际贡献：在 CED encoder 的 global-KV source 处循环、用随机循环深度训练固定点、以 last-round KV 共享消除跨轮缓存增长。"
+    - "将小模型质量实验与 552B 纯 Serving 成本测试分开，给出 On-prem 与 Controlled Hybrid 的资源、许可、网络和复现边界。"
+  innovation: "本篇不提出新算法。最重要的研究机制来自 Looped CED：把循环放在持续生成 global KV 的 encoder source，而非重复读取静态 decoder KV；通过随机循环深度训练使状态趋于固定点，再让后续 token 的所有轮次读取历史 token 的 last-round KV。跨层共享和跨轮共享分别减少两个不同的 KV 容量乘数。"
+  innovation_boundary: "CED 与跨层 KV 共享、随机深度训练、固定点/终态 KV 的先行思想均有前置研究；本篇是跨来源工程综合。Looped CED 的 90M–340M 质量实验为作者报告，匹配参数和 token 数但未匹配训练 FLOPs；552B DeepSeek-V4.1-Flash Serving 使用未训练为循环结构的原始权重，测成本不测质量，last-round KV 有效性是假设外推。论文使用 SGLang commit da64c5cbb 与作者 plugin，本次未找到公开 plugin 仓库；结果不代表主线引擎或通用生产能力。"
   url: "/notes/2026/12/2026-12-01-looped-transformer-serving/"
   visual: "/interactive/2026-12-01-looped-transformer-serving-map.html"
   related:
     - id: a-paged-experts
-      why: "两篇都涉及有限 GPU 显存与权重搬运；Paged Experts 管理 MoE 专家权重驻留，Looped Transformer 复用层并重复计算，两者在循环 MoE 中可能互相影响，但不是同一种优化。"
-    - id: a-replayssm
-      why: "两篇都研究用计算换内存带宽；ReplaySSM 重放输入以减少 SSM 状态写回，Looped Transformer 重复执行共享层并处理每轮隐藏状态和 KV，两者的状态对象不同，不能直接套用缓存策略。"
+      why: "两篇都涉及有限 GPU 显存与权重搬运；Paged Experts 管理 MoE 专家权重驻留，Looped Transformer 复用层并重复计算，Looped CED 则减少 global KV 副本。它们分别优化权重、计算和缓存状态，适合比较而不是串成一个算法。"
+    - id: a-kvguard
+      why: "KVGuard 检查请求是否有权读写物理 KV block；Looped CED 改变同一请求内部哪些轮次共享终态 KV。前者保证请求间隔离，后者减少请求内缓存副本，部署时必须同时满足两类不变量。"
 
 - id: a-autoragbench
   priority: "core"

@@ -19,12 +19,13 @@ permalink: /notes/2026/12/2026-12-01-looped-transformer-serving/
 **本篇实际贡献**
 
 1. 建立可比较的系统模型：把“存了多少套不同权重”“每个 token 实际执行多少层”“每轮激活多少专家”“需要多少 KV 状态”分开核算，避免把参数量下降误读成推理 FLOPs 同比例下降。
-2. 对照四类不同的架构改动：循环块如何选取历史残差、循环状态怎样更新、训练时如何采样循环次数、推理时如何共享或释放 KV Cache。
-3. 将模型机制映射到 Serving：固定循环与 token 级动态循环对批处理、缓存池、监控指标和引擎兼容性的不同要求，并分别给出 On-prem 与 Controlled Hybrid 的落地路径。
+2. 对照不同架构改动：循环块如何读取历史残差、循环状态怎样更新、训练时如何采样循环次数、推理时如何共享或释放 KV Cache。
+3. 纳入 Looped CED 研究，解释为什么循环要放在全局 KV 来源所在的 encoder，以及随机循环深度训练如何支持 last-round KV sharing；同时区分小模型质量实验与 552B 规模的纯 Serving 成本实验。
+4. 将模型机制映射到 Serving：固定循环与 token 级动态循环对批处理、缓存池、监控指标和引擎兼容性的不同要求，并分别给出 On-prem 与 Controlled Hybrid 的落地路径。
 
 **具体创新在哪里**
 
-本篇没有提出新的 Transformer 算法。新增价值在于把近期产品与论文的机制拆成互不替代的设计轴：参数共享决定“重复使用哪套权重”；残差记忆决定“前几轮的信息如何被保留”；循环调度决定“哪些 token 需要再算”；KV 策略决定“重复计算要保留多少注意力状态”；Serving 调度决定“不同循环深度能否有效共批”。这五个问题必须联合评估，不能仅凭一个模型的参数量或 benchmark 分数下结论。
+本篇没有提出新的 Transformer 算法。新增价值在于把近期产品与论文的机制拆成互不替代的设计轴：参数共享决定“重复使用哪套权重”；残差记忆决定“前几轮的信息如何被保留”；循环调度决定“哪些 token 需要再算”；KV 策略决定“重复计算要保留多少注意力状态”；Serving 调度决定“不同循环深度能否有效共批”。其中，Looped CED（Leng et al., 2026-11-09）是最直接的 Serving 研究案例：它把循环放在生成全局 KV 的 encoder，并用随机循环深度训练固定点，使推理时可以只保留最后一轮 KV。这个创新属于该论文，不是本站提出的新算法。所有路线仍须联合评估，不能仅凭参数量或单一 benchmark 下结论。
 
 **哪些不是新发明**
 
@@ -192,6 +193,19 @@ x_{k+1}=(1-\eta_k)x_k+\eta_k F_\theta(x_k,t_k),\qquad
 
 原文与代码：[arXiv](https://arxiv.org/abs/2611.29704) · [训练代码与 traces](https://github.com/kvoyager/gatedloop-transformer)。
 
+**Looped CED：把循环放到全局 KV 来源，而不只是重复读取缓存（2026-11-09）**
+
+Jiaqi Leng 等人的 [Looping Deeper Without Growing the KV Cache: Recurrent Depth for Causal Encoder-Decoders](https://arxiv.org/abs/2611.13378) 是本篇最直接关联 Serving 的一手研究。它不是一个通用的 KV 压缩插件，而是把 Causal Encoder–Decoder（CED）的跨层 KV 共享，与循环 Transformer 的跨轮 KV 共享结合起来。
+
+- **结构与循环位置**：CED 的每层保留短窗口 Sliding-Window Attention（SWA），只有稀疏 encoder 层产生完整上下文的 global KV；decoder 多层读取 encoder 投影出的共享 global KV。论文的 12 层控制模型把 encoder 放在 L0–5、decoder 放在 L6–11，SWA 窗口为 128 tokens；L2 是 encoder global-KV source，L6 生成 decoder 侧共享投影。四层循环核心放在 L2–5，因此每轮都会重新计算 global-KV source。相反，decoder loop 在 L7–10 重复读取已经固定的 global KV；只循环 SWA-only 区域则无法持续改善 128-token 窗口以外的长程检索。
+- **训练与缓存**：每条训练序列的循环深度从均值为 8 的 Poisson 分布采样（至少 1 轮），梯度回传最后 4 轮；推理时固定运行 8 轮。训练让后续层在不同深度的状态上工作，促使循环状态收敛到对深度变化不敏感的固定点。推理时，一个历史 token 完成全部轮次后只保留最后一轮的 global KV 和循环核心的 local SWA KV；后续 token 的每一轮都读取这些历史终态缓存，但当前 token 自己的中间状态仍按轮更新。
+- **固定点证据**：论文定义相邻轮相对状态变化 \(\rho_r=\|h_r-h_{r-1}\|/\|h_{r-1}\|\)。150M、6B-token 的随机深度模型中，\(\rho_r\) 从第 4 轮约 13% 降至第 8 轮约 1.7%，第 32 轮约 0.014%；第 7 到第 8 轮的 L2 global KV 变化约 3%。确定性固定 8 轮的对照没有收敛，而出现周期 4 的状态循环；其 last-round KV 相对 per-round KV 的 BPB 退化为 +0.0317。**所以 last-round cache 不是只要权重共享就能开启的优化，必须先验证状态收敛与缓存语义。**
+- **模型质量实验**：作者从头训练 90M、150M、340M 的稠密模型，2048-token context，标准模型每层保留完整因果 KV；CED 模型用 128-token SWA 和稀疏 global KV。150M、6B tokens、8 轮时，encoder-loop CED 的验证 BPB 为 0.8468，未循环 CED 为 0.8716，dense loop 为 0.8461（越低越好）。150M CED encoder loop 的 last-round / per-round KV 分别为 0.8463 / 0.8465，差异约 -0.0002；作者在全部 2,829 个验证样本上的配对区间也支持差异很小。作者匹配了参数规模和训练 token 数，**没有匹配训练 FLOPs**，因为循环模型实际执行更多轮次。
+- **Serving 实验**：在 4×GB200（TP4）上，用原始 DeepSeek-V4.1-Flash 权重把 18 层核心循环 8 轮。作者报告 global KV 从 per-layer/per-round baseline 的 60.0KB/token 降到 Looped CED 的 1.6KB/token（36.8×），8K 输入/1K 输出的峰值吞吐为 185.1 vs 50.9 tokens/s/GPU（3.6×），128K 请求从 baseline 的 OOM 变为 38 个并发请求。8×H200 附录报告 last-round CED 可容纳 44 个 524K 请求、23 个 1M 请求；per-round KV 对照分别只能容纳 5 个和 2 个。1M/524K 的部分结果是预分配 KV 后测 decode，不等于完整 prefill 与端到端首 token 延迟。
+
+**证据边界**：作者明确说明 552B serving 使用未经循环训练的原始权重，测的是成本，不是 552B 模型质量；last-round KV 在这个大模型上的有效性是假设从 90M–340M 小模型迁移而来。论文的 552B 模型实验使用 SGLang commit da64c5cbb 加作者 plugin；本次检索没有找到该 plugin 的公开仓库或正式发布，因此不能把它当作当前主线 SGLang 已支持的通用功能。论文本身也指出 encoder loop 增加 prefill 计算：GB200 的 8 轮 prefill 约为未循环 CED 的 5.12×；decode 每步延迟约 3.95×。高并发吞吐收益主要来自 KV 容量释放，而不是计算量下降。
+
+
 ### 3.3 不同产品之间的共同点与分歧
 
 | 设计轴 | Inkling 2 Mini | SenseNova Loop-9B | GLM-5.4 | 研究路线中的代表 |
@@ -204,6 +218,8 @@ x_{k+1}=(1-\eta_k)x_k+\eta_k F_\theta(x_k,t_k),\qquad
 | 训练目标 | 模型级预训练与后训练 | 模型级预训练，mHC 与循环联合训练 | 从预训练 GLM-5 继续训练 | LOTUS 加并行 CoT 监督；Loop-Count 显式研究循环次数采样 |
 
 这些设计并非互相排斥。例如循环核心内部可以是 MoE，也可以使用 mHC 或 Attention Residuals；循环数可以固定，也可以动态；KV Cache 可以按轮保存，也可以在训练和数值验证后共享。不能从一个模型的设计推断另一模型也使用同样机制。
+
+**Looped CED 与 CDB 不同**：Looped CED 在训练中随机采样每条序列的循环深度，但 production inference 使用固定 8 轮；这不是 token 级动态早停。CDB 解决的是不同 token 以不同轮数退出后如何重新合批和回收 KV slot。两者可以在系统层面研究组合，但论文没有证明它们已经组成同一实现。
 
 ## 4. 为什么残差和反馈控制会影响循环稳定性？
 
@@ -301,6 +317,34 @@ n_{\mathrm{kv},l}d_{\mathrm{head},l}b
 
 SenseNova 官方估算 256K 上下文、8-bit KV 约 15 GiB，4-bit KV 约 12 GiB；这些是其模型和配置的厂商部署估算，不是所有循环模型的通用常数。
 
+### 5.3 CED 的两层共享：跨层与跨轮
+
+CED 与 Looped CED 解决的是两个不同乘数：
+
+1. **跨层共享**：不让每个 decoder layer 都保存一份完整 global KV，而由稀疏 encoder source 生成，decoder 层共享投影。它改变的是“哪些层需要一份全上下文缓存”。
+2. **跨轮共享**：循环核心训练到固定点后，历史 token 只保留最后一轮 KV，后续 token 的各个循环轮次读取同一份终态缓存。它改变的是“同一循环层在不同轮次要不要保留多份缓存”。
+
+因此 global KV 的主要容量项可以概念化为：
+
+\[
+M_{global}\approx 2 B T_{context} N_{source} R_{retained} n_{kv} d_{head} b
+\]
+
+其中 \(B\) 是并发序列数，\(N_{source}\) 是 global-KV source 数量，\(R_{retained}\) 是实际保留的轮次副本数，\(n_{kv}\) 与 \(d_{head}\) 是 KV heads 与 head dimension，\(b\) 是每元素字节数。CED 降低 \(N_{source}\)，last-round sharing 把 \(R_{retained}\) 从 \(R\) 降到 1。**这不意味着整个 KV Cache 为零**：各层的局部 SWA ring、未循环层缓存、block table 和 runtime metadata 仍然存在。
+
+| 作者配置 | Per-layer + per-round | CED + per-round | Looped CED + last-round |
+|---|---:|---:|---:|
+| 552B DeepSeek-V4.1-Flash，8 轮，global KV/token | 60.0 KB | 8.5 KB | 1.6 KB |
+| 150M CED，8 轮，global KV/token | 论文对照为 36 KB per-round | — | 8 KB last-round |
+
+表中是作者报告的 **global KV**，不是模型总显存，也不是权重、激活、SWA、workspace 的合计。生产数据还显示 3.6× 的 8K/1K 吞吐比来自 per-layer/per-round baseline；与 CED per-round 相比，Looped CED 只有约 1.3×，因为跨层共享已经先释放了大部分缓存容量。不要把 36.8× KV footprint 误读成 36.8× tokens/s。
+
+### 5.4 何时可以共享：固定点是前提，不是部署开关
+
+若循环状态满足 \(h_{r+1}=F_\theta(h_r,e)\)，且在目标输入范围内收敛到 \(h^*\)，那么同一历史 token 在后续轮次生成的 KV 才可能足够接近终态 KV。对线性投影 \(K=W_K h\) 的简化情形，有 \(\|K_r-K^*\|\leq\|W_K\|\,\|h_r-h^*\|\)；真实模型还包含归一化、RoPE、稀疏索引和量化误差，必须直接测实际缓存与 attention 输出差异。
+
+生产门禁至少应检查：逐轮 \(\rho_r\)、global KV source 的相对变化、last-round vs per-round 的 teacher-forced logits/BPB、长文位置分桶、Prefix Cache hit、P95/P99 TTFT、不同 batch 下的 KV block 生命周期。没有这些证据时，退回 per-round KV 或关闭跨轮共享。
+
 ## 6. 动态循环为什么会卡在 Serving，而不只是模型结构？
 
 固定 R 时，一个 batch 中的 token 通常执行相同轮数，传统连续批处理较容易适配。动态 R 则可能让同一 batch 中的 token 在不同循环深度退出：
@@ -315,6 +359,8 @@ SenseNova 官方估算 256K 上下文、8-bit KV 约 15 GiB，4-bit KV 约 12 Gi
 **Continuous Depth Batching（CDB）** 正是研究这个系统问题。它在循环步骤之间重建批次，调度 prefill、prelude、core、coda，提前预测退出并异步准备下一批，还管理 last-exited / shared KV。作者在 Ouro 1.4B 和 Huginn 3.5B 上报告：Ouro 在部分设置下可达到约 1.5× 吞吐，接近其估算可用上限；在 77.4% GSM8K 与 78.5% full-depth 对照附近，报告 1.28× 吞吐。论文页面所谓“达到最大可用 speedup 的 99%”指的是接近模型与退出行为给定后的理论上限，不是吞吐提高 99%。
 
 来源：[CDB 项目页](https://kschwethelm.github.io/continuous-depth-batching/) · [arXiv:2608.09444](https://arxiv.org/abs/2608.09444) · [Loop-SGLang](https://github.com/kschwethelm/loop-sglang)。
+
+**不要把训练深度随机化等同于推理动态退出**：Looped CED 的 Poisson 采样发生在训练阶段，作者的 production inference 仍固定为 8 轮；它主要避免每轮保存 KV。CDB 才处理 token 级不同 R 的退出与重新合批。若把 CDB 用在 Looped CED 上，必须重新验证 last-exited KV 与固定点缓存的兼容性，论文没有报告这项组合实验。
 
 ## 7. 公平比较：不能只比较参数量或单次延迟
 
@@ -357,6 +403,7 @@ SenseNova 官方估算 256K 上下文、8-bit KV 约 15 GiB，4-bit KV 约 12 Gi
 - **Serving**：先验证 Transformers 参考实现，再验证目标 vLLM / SGLang / LightLLM 版本。对专门 PR 建立 commit pin、镜像摘要、依赖 SBOM 和回滚路径。
 - **数据边界**：提示词、RAG 片段、图片、KV Cache、Trace 和评测数据都应留在内网。不要把厂商 playground 或第三方 API 当成 On-prem 验证。
 - **GPU**：单卡 96GB 可以优先评估 9B 量化模型和 20GB 级 checkpoint；真正的瓶颈可能是 KV、并发和 Kernel，而不是权重文件本身。
+- **Looped CED 特例**：论文的 552B DeepSeek-V4.1-Flash backbone 不是 96GB 单卡目标；仅按 4-bit 粗算 552B 参数就约 276GB 原始权重字节，尚未计入量化 scales、其他 checkpoint 模块、workspace 和 KV。96GB 可以复现小型 90M–340M 机制实验，但不能复现论文 552B Serving 结果。DeepSeek 模型卡标注 MIT 权重许可；这不等于作者的 SGLang plugin 已公开或已被主线支持。
 - **监控**：记录 R、每轮耗时、每轮退出比例、gate 分布、KV slot 数、Cache hit、HBM 使用、PCIe 传输、OOM 和输出质量；日志应只保留符合数据政策的统计和脱敏 trace。
 - **安全**：循环深度、退出阈值和模型代码属于可影响行为的控制面；必须有版本化配置、上限、审计和灰度，而不是允许请求随意覆盖。
 
@@ -370,6 +417,8 @@ Controlled Hybrid 不等于把敏感请求发给任意闭源 API。更可控的�
 4. 评测、缓存和 Trace 按数据分类决定留在本地还是受控租户，不把模型 API Key 或原始工作数据写进公开项目。
 
 对 GLM-5.4 而言，截至研究日公开权重和标准 API 仍不可用，因此它不是本篇建议的可自托管目标。若未来只提供外部托管 API，是否可用必须由组织政策单独批准；它不能被描述为已经完成的 Hybrid 部署。
+
+Looped CED 的 4×GB200 与 8×H200 结果可以作为受控多 GPU Serving 的容量研究参考，但不是用户可直接复用的部署包：论文使用特定 SGLang commit 与作者 plugin，且大模型只测成本。若在组织控制的私有租户复现，应先验证插件来源、模型权重版本、GPU 拓扑、TP/EP、数据出入口和 KV 正确性；不得把 552B 论文结果当作外部闭源 API 的性能保证。
 
 ### 9.3 许可证与供应链
 
@@ -396,7 +445,11 @@ Controlled Hybrid 不等于把敏感请求发给任意闭源 API。更可控的�
 - 用张量并行/流水并行提高大模型吞吐或上下文容量；
 - 在相同 GPU 数量、功率和并发下比较标准深度、循环深度与动态批处理。
 
-但论文报告的训练实验多基于 H100、RTX 5080 或作者自己的 GPU 组合；H200 上的性能必须重新测量。GLM-5.4 约 750B 的厂商模型没有公开权重时，8×H200 也不能让它变成可自托管模型。硬件容量不能替代权重许可和可执行代码。
+Looped CED 论文给出了 8×H200（TP8/EP8）Serving 附录：last-round KV 在 524K context 可容纳 44 个请求、1M context 可容纳 23 个请求；per-round KV 对照分别为 5 个和 2 个。524K 的 decode 为 195 tokens/s/node（batch 32），per-round 对照为 55.7 tokens/s/node（batch 4）。但这些长上下文测试使用预分配而未计算的 KV，测的是 decode 容量，不是完整 prefill/端到端质量。
+
+**资源可行性**：DeepSeek 模型卡称 552B backbone，Hugging Face safetensors 元数据另列 763B total parameters；两种口径不可混用。即使只按 552B backbone 的 4-bit 原始下界估算也约 276GB，单卡 96GB 不可能完整驻留。H200 多卡方案必须按实际权重格式、Engram/其他模块、TP/EP、KV pool 和引擎 plugin 重算。
+
+论文的小模型训练使用 90M–340M 稠密模型，不含 MoE/GQA/MLA，训练 context 2048；这些机制可以在 96GB 单卡做小型实验，但复现 3.4B–13.6B tokens 训练曲线仍需时间和算力。GLM-5.4 约 750B 的厂商模型没有公开权重时，8×H200 也不能让它变成可自托管模型。硬件容量不能替代权重许可和可执行代码。
 
 ## 11. 30–60 分钟本地实验：相同执行深度，不同权重数量
 
@@ -588,6 +641,45 @@ if __name__ == "__main__":
 
 **解释限制**：此脚本使用随机隐藏状态和 PyTorch MultiheadAttention，不包含 RoPE、MoE、FlashAttention、真实 tokenizer、KV Cache 或语言建模训练。它只能验证“参数共享不等于少执行层”的系统成本，不能证明循环模型在语言任务上更好。
 
+### 11.2 固定点与 last-round KV 的本地诊断
+
+这个补充实验只验证“为什么需要收敛，才能把多轮缓存折叠为终态缓存”，不训练语言模型，也不复现论文的 Poisson-depth 训练。使用 NumPy 生成一个收敛系统和一个周期系统，比较相邻轮变化与终态状态误差：
+
+~~~python
+import numpy as np
+
+def contractive(x, e, rounds=32):
+    states = [x.astype(float)]
+    for _ in range(rounds):
+        states.append(0.65 * states[-1] + 0.35 * e)
+    return np.stack(states)
+
+def oscillatory(x, rounds=32):
+    A = np.array([[0.0, -1.0], [1.0, 0.0]])
+    states = [x.astype(float)]
+    for _ in range(rounds):
+        states.append(A @ states[-1])
+    return np.stack(states)
+
+def report(name, states):
+    denom = np.maximum(np.linalg.norm(states[:-1], axis=1), 1e-9)
+    rho = np.linalg.norm(np.diff(states, axis=0), axis=1) / denom
+    terminal_error = np.linalg.norm(states[1:-1] - states[-1], axis=1)
+    print(name, "rho@8=", round(float(rho[7]), 6),
+          "rho@32=", round(float(rho[-1]), 6),
+          "mean intermediate-to-last error=", round(float(terminal_error.mean()), 6))
+
+x = np.array([1.0, -0.5])
+e = np.array([0.2, 0.8])
+report("contractive", contractive(x, e))
+report("oscillatory", oscillatory(x))
+~~~
+
+预期是 contractive 系统的 \(\rho_r\) 与中间状态到终态的误差逐步下降；旋转系统不会稳定到一个固定点，拿最后一轮状态替代早期轮次会产生明显误差。若将状态通过一个随机矩阵投影成 K/V，还可测量 \(\|K_r-K_R\|\) 与 attention 输出差异。
+
+**不能从此实验推出**：随机深度训练一定能让任意 Transformer 收敛，也不能证明缓存共享对语言任务无损。它只验证固定点是 last-round KV sharing 的必要工程证据之一；真正验证必须用目标模型逐 token teacher forcing、长上下文、不同 batch 与量化路径比较 logits/BPB。
+
+
 ## 12. 深入复现路径
 
 | 路线 | 复现目标 | 资源门槛与注意事项 |
@@ -599,6 +691,7 @@ if __name__ == "__main__":
 | Loopback | 按 191M / 374M 的 20 tokens-per-parameter 设置，比较 Plain Loop 与 Loopback | 官方项目页披露 8 ranks、不同规模的 batch / steps；1.4B / 3B 每个实验臂单次运行，需自行增加 seeds |
 | LOTUS | 使用公开 Llama-3.2-3B checkpoint 与 GSM8K-Aug，比较 answer-only、step supervision 和 auxiliary decoder | 研究重点是数学任务的 latent CoT 训练目标；不要将其延迟结果外推到通用 Agent |
 | CDB | 用 Ouro 1.4B 和 Huginn 3.5B 比较连续深度批处理、无 refill 与固定深度 | 需要改造的 Loop-SGLang Serving；对照相同退出行为、KV 近似误差、batch 和 prefill 占比 |
+| Looped CED | 复现 90M–340M CED encoder loop、Poisson recurrence depth、fixed-point 诊断和 last-round KV 对照 | 论文未提供可定位的公开训练仓库；生产 Serving 使用 SGLang da64c5cbb 与作者 plugin。96GB 可做小模型/机制原型，但不能复现 552B 4×GB200 / 8×H200 Serving；需要自行实现并报告与论文的差异 |
 
 ## 13. 失败模式与治理边界
 
@@ -607,6 +700,7 @@ if __name__ == "__main__":
 3. **动态退出导致 batch 碎片**：不同 token 的 R 不一致，若没有深度感知调度，理论节省的 FLOPs 可能变成 GPU 空转。
 4. **量化与 Kernel 不匹配**：NVFP4、MXFP8、AWQ 和 GGUF 的支持范围不同；能加载 checkpoint 不代表 Kernel、KV cache 和多模态路径都正确。
 5. **隐藏推理难以审计**：循环计算可以在可见 CoT 之外进行。Inkling 模型卡明确研究了 monitorability，并指出模型可见 CoT 对内部计算的可控性有限；这是该模型的观察，不是所有 Loop 模型的统一结论。
+6. **把固定点假设外推到未训练模型**：Looped CED 的 552B Serving 运行使用未经过循环训练的原始权重，作者明确将 last-round KV 的有效性作为从小模型迁移的假设。若目标模型没有固定点证据，必须保留 per-round cache 或关闭共享，不能仅凭吞吐数据启用。
 6. **无限循环和 Agent 成本失控**：模型可能长时间重复检查。设置最大循环深度、输出 token 上限、工具调用上限、超时、预算和人工确认；退出条件必须可观测、可审计。
 7. **缓存安全不因循环而消失**：每轮新增 KV slot、提前退出释放和共享映射都必须保持 request ownership，不能跨请求复用未授权的物理块。
 8. **研究结果不可直接当生产 SLA**：小模型、单卡、固定 batch 或作者内部 benchmark 只能说明特定实验条件，不能替代真实负载、长上下文和失败注入。
@@ -630,7 +724,7 @@ if __name__ == "__main__":
 
 **结论一：Loop 省的是不同权重，不是执行次数。** 只有把 unique parameters、active parameters、executed depth、FLOPs、KV 和带宽分开，才能正确判断它是否更便宜。
 
-**结论二：循环模型的关键差异不止 R。** 残差记忆、门控、训练时循环次数采样、KV 共享和退出调度会决定重复计算是否稳定、是否值得、能否高效 Serving。
+**结论二：循环模型的关键差异不止 R。** 残差记忆、门控、训练时循环次数采样、KV 共享和退出调度会决定重复计算是否稳定、是否值得、能否高效 Serving。Looped CED 给出一个具体例子：循环位置必须持续更新 global-KV source，随机深度训练要提供固定点证据，last-round KV 才有可检验的适用条件。
 
 **结论三：部署成熟度取决于引擎与治理，不取决于模型名字。** 开放权重、明确许可证、可维护的 Serving 实现、真实长上下文测试和请求级 KV 安全，缺一不可。
 
@@ -650,10 +744,13 @@ if __name__ == "__main__":
 - [OpenSenseNova：SenseNova-Loop-9B 官方仓库，2026-11-17](https://github.com/OpenSenseNova/SenseNova-Loop)
 - [Z.ai：GLM-5.4 Loop Transformer，2026-11-23](https://z.ai/blog/glm-5.4)
 - [Ouro 官方项目页：论文、模型、训练与 Serving 说明](https://ouro-llm.github.io/)
+- [DeepSeek-V4.1-Flash 模型卡（MIT 权重、CED 架构）](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash)
+- [DeepSeek-V4.1-Flash 技术报告](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/DeepSeek_V41_Tech_Report.pdf)
 
 ### 论文与研究代码
 
 - [Universal Transformers，arXiv:1807.03819](https://arxiv.org/abs/1807.03819)
+- [Looping Deeper Without Growing the KV Cache / Looped CED，arXiv:2611.13378（2026-11-09）](https://arxiv.org/abs/2611.13378)
 - [LOTUS，arXiv:2606.31779](https://arxiv.org/abs/2606.31779) · [Microsoft Research](https://www.microsoft.com/en-us/research/publication/bridging-the-gap-between-latent-and-explicit-reasoning-with-looped-transformers/) · [代码](https://github.com/yingfan-bot/lotus)
 - [ARLoop，arXiv:2611.05234](https://arxiv.org/abs/2611.05234) · [代码](https://github.com/OSU-NLP-Group/ARLoop)
 - [Loopback Transformer，arXiv:2611.07226](https://arxiv.org/abs/2611.07226) · [代码](https://github.com/yancyou/Loopback)
@@ -672,6 +769,6 @@ if __name__ == "__main__":
 
 - [Hacker News：Inkling 2 Mini，2026-11-20](https://news.ycombinator.com/item?id=50581260)：讨论涉及本地推理、KV cache、模型评测可比性和循环模型的硬件带宽。
 - [Reddit：Inkling 2 Mini 用户反馈，2026-11-22](https://www.reddit.com/r/LocalLLaMA/comments/1y2qgee/am_i_missing_something_with_inkling_2_mini/)：评价存在分歧，属于个体 Harness 和硬件下的体验。
-- [Hacker News：GLM-5.4，2026-11-23](https://news.ycombinator.com/item?id=50611759)：讨论关注“从预训练模型转换为循环结构”的可行性，但没有独立验证旗舰模型能力。
+- [Hacker News：GLM-5.4，2026-11-23](https://news.ycombinator.com/item?id=50611759)：当前页面只显示一条可见评论，提出预训练模型转换为 Loop 的训练/质量问题；不能作为社区共识或性能验证。
 
 **证据说明**：模型结构与发布日期以模型方/作者一手资料为准；论文结果是作者报告；代码存在不等于已在本站环境复现；社区帖子只用于识别实际部署疑问。本文的部署容量、治理和系统设计结论是基于公开结构的独立工程推导，必须在目标 GPU、引擎版本、量化和真实请求分布下重新测量。

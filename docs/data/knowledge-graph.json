@@ -476,7 +476,7 @@
       "kind": "article",
       "date": "2026-12-01",
       "track": "cross-deployment",
-      "description": "共享层沿深度重复执行；分析参数、计算、残差反馈、KV Cache、动态批处理与部署边界。",
+      "description": "共享层沿深度重复执行；比较参数、计算、残差反馈、CED encoder global-KV source、固定点训练、last-round KV、动态批处理与部署边界。",
       "url": "/notes/2026/12/2026-12-01-looped-transformer-serving/",
       "visual": "/interactive/2026-12-01-looped-transformer-serving-map.html"
     },
@@ -521,6 +521,18 @@
       "label": "Looped Inference Cost Model",
       "kind": "concept",
       "description": "分别核算 unique parameters、active parameters、executed depth、FLOPs、KV memory 和 HBM/PCIe 流量。"
+    },
+    {
+      "id": "c-ced-global-kv",
+      "label": "Causal Encoder–Decoder / Global KV Source",
+      "kind": "concept",
+      "description": "CED 以稀疏 encoder 层生成完整上下文 global KV，并让 decoder 多层共享边界投影；各层仍可保留局部 SWA 缓存。"
+    },
+    {
+      "id": "c-fixed-point-kv-sharing",
+      "label": "Fixed-point / Last-round KV Sharing",
+      "kind": "concept",
+      "description": "通过随机循环深度训练让循环状态趋于深度不变的固定点，再让后续 token 的不同循环轮次读取历史 token 的最后一轮 KV；必须验证状态与缓存误差。"
     }
   ],
   "edges": [
@@ -1663,6 +1675,30 @@
       "target": "g-guide",
       "type": "guided-by",
       "reason": "本篇遵循先核实论文和模型卡、区分作者数据与独立推导、再做部署实验和知识图谱连接的研究流程。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-ced-global-kv",
+      "type": "explains",
+      "reason": "本篇解释 CED 为什么只让稀疏 encoder source 生成 global KV，以及把循环放在该 source 上如何持续更新长上下文表示。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-fixed-point-kv-sharing",
+      "type": "explains",
+      "reason": "本篇拆解随机循环深度训练、固定点诊断和 last-round KV 的推理语义，并区分小模型质量证据与大模型成本测试。"
+    },
+    {
+      "source": "c-ced-global-kv",
+      "target": "c-loop-kv-cache",
+      "type": "prerequisite",
+      "reason": "理解 CED 的 global-KV source 与 decoder 跨层共享，才能判断循环模型究竟有哪些 KV 副本需要按轮保留。"
+    },
+    {
+      "source": "c-fixed-point-kv-sharing",
+      "target": "c-loop-kv-cache",
+      "type": "extends",
+      "reason": "固定点训练为跨轮终态缓存提供条件；它把原本按循环轮数保留的历史 KV 折叠为最后一轮，但不替代请求级 block ownership 检查。"
     }
   ]
 }

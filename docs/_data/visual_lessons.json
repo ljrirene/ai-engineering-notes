@@ -1152,83 +1152,89 @@
   {
     "id": "a-looped-transformer",
     "path": "2026-12-01-looped-transformer-serving-map.html",
-    "title": "Looped Transformer：共享层重复计算，成本转移到哪里？",
-    "problem": "模型想增加计算深度时，可以增加不同层，也可以重复运行同一组共享层；两种方案的参数、计算、缓存和批处理成本并不相同。",
-    "example": "例子：标准 14 层模型保存并执行 14 个不同 Block；循环模型使用 2 个前缀层、2 个共享层执行 5 轮、2 个后缀层，仍执行 14 次 Block，但只保存 6 个不同 Block。这不是论文实测。",
+    "title": "Looped Transformer：共享层重复计算，KV 如何不随轮数增长？",
+    "problem": "循环模型用同一组层重复计算时，参数量不会按轮数增长，但每轮可能产生新的 KV Cache，压低并发；关键是怎样在不损害长上下文质量的前提下共享缓存。",
+    "example": "例子：一个 12 层 CED 模型只让稀疏 encoder 层生成 global KV，并把 L2–5 作为循环核心。若训练使核心状态收敛，后续 token 的不同循环轮次可以读取历史 token 的最后一轮 KV。这个例子用于解释结构，不是论文测量值。",
     "before": {
-      "label": "传统堆叠 Transformer",
-      "shortLabel": "每层各有一套权重",
-      "summary": "增加计算深度时，继续堆叠新的 Transformer 层；权重、执行和注意力缓存通常一起增加。",
+      "label": "常规堆叠 / 每轮独立缓存",
+      "shortLabel": "层和轮次各留 KV",
+      "summary": "标准 Transformer 为不同层保存权重和缓存；朴素循环虽复用权重，却常为每轮保留独立 KV。",
       "steps": [
         {
-          "title": "增加层数",
-          "brief": "每增加一层，就增加一套不同权重。",
-          "detail": "标准 decoder 的每个 block 使用自己的 attention 与 FFN 参数。增加层数会增加权重存储，也增加前向执行次数。",
+          "title": "增加独立层",
+          "brief": "标准堆叠为每层保存一套权重。",
+          "detail": "标准 decoder 的每个 block 有独立 attention 与 FFN 参数；增加深度会增加不同权重与执行层数。",
           "focus": false
         },
         {
-          "title": "参数与执行一起增长",
-          "brief": "模型更深，计算也更多。",
-          "detail": "若保持宽度和上下文不变，新增 block 会同时增加 unique parameters 和执行深度；不能只看参数量判断端到端成本。",
+          "title": "循环核心重复执行",
+          "brief": "权重只存一份，但每轮都要计算。",
+          "detail": "朴素 loop 把一段 block 重复运行 R 次；同一 token 的隐藏状态每轮变化，不能假设 K/V 相同。",
           "focus": false
         },
         {
-          "title": "按注意力层保存 KV",
-          "brief": "每个注意力层都有自己的缓存状态。",
-          "detail": "Decode 时每层的 K/V 来自该层隐藏状态。上下文、并发和 KV heads 决定缓存占用。",
+          "title": "每层和每轮保留 KV",
+          "brief": "每次注意力计算可能产生独立缓存。",
+          "detail": "若每个 loop pass 都保留自己的 global 与 local KV，循环核心的缓存容量可能随轮数增加。",
           "focus": false
         },
         {
-          "title": "统一深度批处理",
-          "brief": "同一 batch 通常执行相同层数。",
-          "detail": "固定层数容易用常规连续批处理；请求间的主要差异来自序列长度、输出长度和资源需求。",
+          "title": "KV 挤占并发空间",
+          "brief": "长上下文更容易填满缓存池。",
+          "detail": "KV pool 满后会减少可并发请求、触发抢占或 OOM；参数量更小并不自动带来更高吞吐。",
           "focus": false
         }
       ]
     },
     "after": {
-      "label": "共享层循环计算",
-      "shortLabel": "同一组权重重复执行",
-      "summary": "把模型拆成前缀、共享核心和后缀；同一组核心层多次运行，再通过反馈、缓存和调度策略控制额外成本。",
+      "label": "CED encoder loop + last-round KV",
+      "shortLabel": "先更新全局 KV，再共享终态",
+      "summary": "CED 让稀疏 encoder 层生成 global KV；循环放在这个来源上，并通过随机深度训练让历史状态趋于固定点。",
       "steps": [
         {
-          "title": "划分循环核心",
-          "brief": "只选择一段层共享权重。",
-          "detail": "常见结构是 prefix → shared core × R → coda。保存的不同层数为 P+K+C，执行层数为 P+R×K+C。",
+          "title": "稀疏生成全局 KV",
+          "brief": "只有少数 encoder 层生成完整上下文缓存。",
+          "detail": "CED 每层保留短窗口 SWA；稀疏 encoder source 生成 global KV，decoder 层共享边界投影。跨层共享先减少 global-KV source 数量。",
           "focus": true
         },
         {
-          "title": "重复执行共享权重",
-          "brief": "省下的是不同权重，不是执行次数。",
-          "detail": "同一核心层每轮都会再次计算。MoE 循环模型还要把每轮被选中专家的 active parameters 计入每 token 计算。",
+          "title": "循环放在 encoder source",
+          "brief": "每轮都重新计算可被后续层读取的全局表示。",
+          "detail": "论文将 12 层控制模型的 L2–5 设为循环核心，其中 L2 是 global-KV source。decoder loop 会反复读取已固定的 global KV；SWA-only loop 在长文超出 128-token 窗口后退化。",
           "focus": true
         },
         {
-          "title": "控制状态如何更新",
-          "brief": "门控、深度注意力和插值反馈各不相同。",
-          "detail": "Loopback 读取独立 block updates；ARLoop 选择深度历史；RLT 插值旧状态与预测；SenseNova 使用两条 mHC 残差流。它们不是同一个算法。",
+          "title": "随机采样训练深度",
+          "brief": "训练时让后续层看到不同轮数的状态。",
+          "detail": "作者按序列从均值 8 的 Poisson 分布采样循环深度，至少 1 轮，并对最后 4 轮回传梯度；推理时固定运行 8 轮。这不是 token 级动态退出。",
           "focus": true
         },
         {
-          "title": "选择 KV 缓存策略",
-          "brief": "每轮独立缓存或经过验证后共享。",
-          "detail": "每轮隐藏状态不同，K/V 通常也不同。Ouro、Loop-Count 和 GLM-5.4 分别报告了不同的 cache-sharing 设计，不能跨模型照搬。",
+          "title": "验证状态趋于固定点",
+          "brief": "相邻轮状态变化要持续下降。",
+          "detail": "作者用 rho_r = ||h_r-h_(r-1)|| / ||h_(r-1)|| 监控收敛；150M 随机深度模型的 rho 从第 4 轮约 13% 降到第 8 轮约 1.7%。固定深度对照出现周期 4 的状态循环。",
           "focus": true
         },
         {
-          "title": "按循环深度调度",
-          "brief": "不同 token 退出时要重建 batch。",
-          "detail": "动态 R 会让 token 分别进入 core 或 coda。CDB 通过 stage scheduling、KV slot 回收和 lookahead gate 减少 GPU 空槽。",
+          "title": "只保留最后一轮 KV",
+          "brief": "后续 token 的每轮读取历史终态缓存。",
+          "detail": "每个历史 token 完成所有轮次后，保留最后一轮 global KV 和循环核心 local SWA KV，丢弃中间轮次。只有通过逐 token teacher-forcing、长上下文和量化测试后才应启用。",
+          "focus": true
+        },
+        {
+          "title": "释放缓存，不消除计算",
+          "brief": "循环仍重复执行，prefill 代价可能上升。",
+          "detail": "作者 4×GB200 8 轮 Serving 报告 global KV/token 从 60KB 降至 1.6KB，8K/1K 吞吐为 185.1 vs 50.9 tokens/s/GPU；但大模型权重未训练为循环结构，测试只证明成本路径，不能证明 552B 质量。",
           "focus": true
         }
       ]
     },
-    "keyPoint": "循环让模型用同一组层重复计算，省的是不同权重，不是执行次数。",
-    "change": "最重要的改变：把“模型有多少层”拆成“保存多少套不同权重”和“每个 token 实际执行多少轮”，并把 KV 与动态批处理作为架构的一部分。",
-    "benefit": "在相近参数存储预算下增加有效计算深度；若训练、反馈和缓存策略匹配，可能改善 latent reasoning 或单位参数能力。",
-    "cost": "重复计算仍消耗 FLOPs 与 HBM 带宽；KV 可能按轮增加；动态退出要求深度感知调度；latent computation 也可能降低可见 CoT 的可监控性。",
-    "scope": "基于 Universal Transformer、Ouro、Inkling 2 Mini、SenseNova Loop-9B、GLM-5.4、ARLoop、Loopback、RLT、Loop-Count 与 CDB 的公开资料形成的独立工程抽象，不是任何厂商的官方结构图，也不是一个联合模型。",
-    "source": "多篇论文、模型卡和开源 Serving 实现（2018–2026）",
-    "sourceUrl": "https://arxiv.org/abs/2611.07226"
+    "keyPoint": "循环省下的是不同权重；要让 KV 不随轮数增长，还必须循环更新 global-KV source，并训练出可验证的固定点。",
+    "change": "最重要的改变：把循环核心放到生成 global KV 的 encoder source，再用随机循环深度训练出稳定终态，使后续 token 的各轮可以读取同一份 last-round KV；缓存容量下降，但重复计算与 prefill 成本仍然存在。",
+    "benefit": "在论文的小模型质量实验中，encoder loop 保留了接近 dense loop 的长上下文建模效果；在 552B 作者 Serving 测试中，跨层与跨轮 KV 共享显著释放 global KV 容量。",
+    "cost": "需要训练出固定点并逐轮验证；encoder loop 增加 prefill 计算，8 轮 GB200 测试约为未循环 CED 的 5.12 倍；大模型 Serving 结果未验证循环训练后的模型质量。",
+    "scope": "公开论文与模型卡的独立工程抽象，不是 DeepSeek 官方架构图，也不是通用 SGLang 功能。小模型质量证据为 90M–340M；552B 结果是原始未循环训练权重上的 Serving 成本测试，作者 plugin 未找到公开仓库。",
+    "source": "Looping Deeper Without Growing the KV Cache (arXiv:2611.13378, 2026-11-09)",
+    "sourceUrl": "https://arxiv.org/abs/2611.13378"
   }
 ]

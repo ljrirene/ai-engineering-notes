@@ -1250,6 +1250,97 @@
         ]
       ],
       "trap": "只在模型 forward 里加 if/else，却没有处理不同深度的 token 如何重新合批和回收缓存。"
+    },
+    {
+      "id": "q-looped-04",
+      "doc": "a-looped-transformer",
+      "level": "机制",
+      "difficulty": "高",
+      "q": "在 CED 中，为什么把循环核心放在 encoder 的 global-KV source（例如 L2–5）比放在 decoder（例如 L7–10）更有利于长上下文建模？这会怎样改变 prefill 与 decode 的成本？",
+      "hint": "看循环每轮是否重新生成 global KV；再区分 prompt prefill 经过 encoder/decoder 的路径与逐 token decode 的完整路径。",
+      "answer": "encoder loop 每轮重新计算 global-KV source，后续 token 可以从被持续改进的全局表示读取长程信息；decoder loop 位于边界投影之后，只能重复读取已经固定的 global KV，SWA-only loop 还受 128-token 局部窗口限制。代价是 encoder loop 的每轮计算发生在 prompt prefill 路径上：论文 12 层控制模型中，未循环 CED prefill 约 6 层 pass，8 轮 encoder loop 约 34 次；decoder loop 保留轻量 prefill，但 decode 时两种 loop 都执行 40 次层 pass。",
+      "terms": [
+        [
+          "CED",
+          "causal encoder-decoder",
+          "因果编码器-解码器"
+        ],
+        [
+          "global KV source",
+          "全局 KV 来源",
+          "encoder loop"
+        ],
+        [
+          "prefill",
+          "提示词预填充",
+          "decode"
+        ]
+      ],
+      "trap": "把 CED 当成普通双向 encoder-decoder，或认为 encoder loop 和 decoder loop 的 prefill 计算相同；也不要把短上下文 BPB 相近推断成长上下文同样有效。"
+    },
+    {
+      "id": "q-looped-05",
+      "doc": "a-looped-transformer",
+      "level": "系统设计",
+      "difficulty": "高",
+      "q": "Looped CED 为什么要用随机循环深度训练，才能在推理时只保留历史 token 的最后一轮 KV？怎样解释 552B Serving 结果的证据边界？",
+      "hint": "先说 fixed point 的可观测指标 rho_r，再比较随机深度与固定深度对照，最后区分小模型质量实验和大模型成本实验。",
+      "answer": "随机深度让后续层在不同轮数的状态上工作，促使循环核心趋于深度不变的固定点；作者按序列从均值 8 的 Poisson 分布采样深度、梯度回传最后 4 轮，推理固定 8 轮。应监控 rho_r=||h_r-h_(r-1)||/||h_(r-1)||，并直接比较 per-round 与 last-round 的 teacher-forced logits/BPB。固定深度对照出现周期 4 状态循环，last-round KV 使 BPB 恶化约 0.0317。552B DeepSeek-V4.1-Flash 的 Serving 使用未训练为循环结构的原始权重，测的是 KV 容量、吞吐与成本，不证明该模型经过循环训练后的质量；last-round KV 在该尺度上的有效性是从小模型迁移的假设。",
+      "terms": [
+        [
+          "随机循环深度",
+          "stochastic recurrence depth",
+          "Poisson depth"
+        ],
+        [
+          "固定点",
+          "fixed point",
+          "rho"
+        ],
+        [
+          "终态 KV",
+          "last-round KV",
+          "cross-round cache sharing"
+        ],
+        [
+          "BPB",
+          "bits per byte",
+          "teacher forcing"
+        ]
+      ],
+      "trap": "认为权重共享自动允许 KV 共享；把 552B 的 36.8× global KV 减少说成质量提升或 36.8× 吞吐；忽略大模型未训练循环的限制。"
+    },
+    {
+      "id": "q-looped-06",
+      "doc": "a-looped-transformer",
+      "level": "系统设计",
+      "difficulty": "高",
+      "q": "论文报告 Looped CED 在 4×GB200 上 8K/1K 吞吐 185.1 vs 50.9 tokens/s/GPU（3.6×）。为什么不能说循环模型减少了 3.6× 计算？如何公平解释 H200 的 1M context 结果？",
+      "hint": "核对比较基线的 KV 策略、每 decoded token 的 MoE FLOPs、KV pool 是否满，以及 H200 长上下文测试是否计算了 prefill。",
+      "answer": "3.6× 是相对 per-layer/per-round KV baseline 的峰值吞吐；三种 552B Serving 配置每个 decoded token 的 MoE FLOPs 相同，差异主要来自 CED 跨层共享和 last-round 跨轮共享释放 global KV 容量，使更大并发 batch 能留在 GPU。与 CED per-round KV 相比，Looped CED 约 1.3×，而不是 3.6×。论文还指出低并发时 baseline 仅慢约 14%，所以收益主要是缓存容量与并发，而非计算量下降。8×H200 的 524K/1M 请求数来自预分配 KV 的 decode 测试，不能当作端到端 prefill、TTFT 或质量结果。",
+      "terms": [
+        [
+          "KV capacity",
+          "KV pool",
+          "并发容量"
+        ],
+        [
+          "MoE FLOPs",
+          "decode compute",
+          "相同计算量"
+        ],
+        [
+          "throughput",
+          "tokens per second",
+          "并发"
+        ],
+        [
+          "H200",
+          "long context",
+          "decode-only"
+        ]
+      ],
+      "trap": "把 36.8× global KV footprint 当成 36.8× 全部显存或吞吐；把 1M context 的 decode 容量测试说成完整端到端 benchmark。"
     }
   ]
 }
