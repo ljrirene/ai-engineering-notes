@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-11-23",
+  "updatedAt": "2026-12-01",
   "description": "Independent technical research graph based exclusively on publicly documented sources. Typed edges have explicit reasons. DeepSeek Super-agent added as user-requested supplementary study on 2026-11-04; design != prototype.",
   "nodes": [
     {
@@ -469,6 +469,58 @@
       "label": "Agentic RAG System Design",
       "kind": "skill",
       "description": "受控开发 Agent、实验预算、检索代码版本、独立评分和上线门禁的系统设计能力。"
+    },
+    {
+      "id": "a-looped-transformer",
+      "label": "Looped Transformer",
+      "kind": "article",
+      "date": "2026-12-01",
+      "track": "cross-deployment",
+      "description": "共享层沿深度重复执行；分析参数、计算、残差反馈、KV Cache、动态批处理与部署边界。",
+      "url": "/notes/2026/12/2026-12-01-looped-transformer-serving/",
+      "visual": "/interactive/2026-12-01-looped-transformer-serving-map.html"
+    },
+    {
+      "id": "c-recurrent-depth",
+      "label": "Recurrent Depth / Looped Transformer",
+      "kind": "concept",
+      "description": "同一组 Transformer 层沿网络深度重复执行，以增加每 token 计算深度而不同比例增加不同权重。"
+    },
+    {
+      "id": "c-depth-memory",
+      "label": "Depth Memory / Residual Feedback",
+      "kind": "concept",
+      "description": "沿网络深度保存、传递和读取每轮 block update；决定循环状态如何积累和稳定。"
+    },
+    {
+      "id": "c-loop-count",
+      "label": "Loop Count Scheduling",
+      "kind": "concept",
+      "description": "训练和推理时如何选择循环次数、门控强度与 token 级提前退出。"
+    },
+    {
+      "id": "c-loop-kv-cache",
+      "label": "Loop-aware KV Cache",
+      "kind": "concept",
+      "description": "按循环轮次生成、共享、压缩或回收注意力 K/V 状态；必须保持模型语义和请求归属。"
+    },
+    {
+      "id": "c-depth-batching",
+      "label": "Continuous Depth Batching",
+      "kind": "concept",
+      "description": "为不同循环深度的 token 重建批次，调度 prelude、loop core、coda 并回收 KV slot。"
+    },
+    {
+      "id": "c-latent-monitorability",
+      "label": "Latent Computation Monitorability",
+      "kind": "concept",
+      "description": "循环内部计算可能不体现在可见 CoT 中；需要逐轮统计、退出轨迹、外部 verifier 和工具审计。"
+    },
+    {
+      "id": "c-loop-cost-model",
+      "label": "Looped Inference Cost Model",
+      "kind": "concept",
+      "description": "分别核算 unique parameters、active parameters、executed depth、FLOPs、KV memory 和 HBM/PCIe 流量。"
     }
   ],
   "edges": [
@@ -1497,6 +1549,120 @@
       "target": "g-guide",
       "type": "guided-by",
       "reason": "预印本和作者源码属于公开一手资料；论文得分不等于本站复现，用户点名是特殊优先研究而非常规广搜优胜。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-recurrent-depth",
+      "type": "explains",
+      "reason": "正文先定义共享层沿网络深度重复执行，再区分参数存储和实际执行层数。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-depth-memory",
+      "type": "explains",
+      "reason": "正文比较 ARLoop、Loopback、mHC 与 Rectified feedback，说明每轮更新怎样写入和读取隐藏状态。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-loop-count",
+      "type": "explains",
+      "reason": "正文比较固定循环、训练时采样循环次数、学习退出门和 token 级提前退出。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-loop-kv-cache",
+      "type": "explains",
+      "reason": "正文推导每轮隐藏状态不同导致 KV 不天然可共享，并比较多种缓存策略。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-depth-batching",
+      "type": "explains",
+      "reason": "正文说明动态循环让 token 走不同 forward path，并介绍 CDB 的阶段调度与 batch refill。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-latent-monitorability",
+      "type": "explains",
+      "reason": "正文讨论循环计算可能位于可见 CoT 之外，以及企业环境需要逐轮统计和外部验证。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-loop-cost-model",
+      "type": "explains",
+      "reason": "正文将 unique parameters、active parameters、executed depth、FLOPs、KV 与带宽拆开核算。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-bandwidth",
+      "type": "shares-core-problem",
+      "reason": "循环会重复读取共享权重和注意力状态，实际成本仍受 HBM 与 PCIe 数据搬运影响。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "c-kv-ownership",
+      "type": "prerequisite",
+      "reason": "循环 KV 的新增、共享和提前退出回收仍必须遵守请求级物理 KV block ownership。"
+    },
+    {
+      "source": "c-loop-kv-cache",
+      "target": "c-kv-ownership",
+      "type": "prerequisite",
+      "reason": "只有先保证每个物理 KV slot 的请求归属和生命周期，才可以安全实现循环缓存复用或回收。"
+    },
+    {
+      "source": "c-depth-batching",
+      "target": "c-concurrency",
+      "type": "extends",
+      "reason": "动态循环把普通并发批处理扩展为不同深度阶段之间的异步 refill。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "a-paged-experts",
+      "type": "shares-core-problem",
+      "reason": "两者都受 GPU 权重驻留和 PCIe 搬运影响；Paged Experts 管理 MoE 专家分页，Looped Transformer 管理共享层重复执行，循环 MoE 中两者可能交互但不是同一优化。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "a-replayssm",
+      "type": "contrasts",
+      "reason": "两者都讨论用计算换内存带宽，但 ReplaySSM 重放输入以减少 SSM 状态写回，Looped Transformer 重复执行共享 Transformer 层并处理每轮隐藏状态与 KV；状态对象不同，缓存策略不能直接互套。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "a-kvguard",
+      "type": "complements",
+      "reason": "Looped Transformer 决定每轮 KV 怎样生成、共享和回收；KVGuard 保障底层物理 KV block 的请求归属和生命周期，模型策略需要底层内存安全支持。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "s-ml",
+      "type": "supports-skill",
+      "reason": "需要计算参数与 FLOPs、分析 KV / HBM、比较推理引擎并设计模型 Serving。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "s-dist",
+      "type": "supports-skill",
+      "reason": "动态循环要求跨阶段调度、批次重建、缓存槽位管理和多 GPU 资源规划。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "d-onprem",
+      "type": "deploys-to",
+      "reason": "开放权重可在本地 GPU 运行，模型代码、KV Cache、日志和评测数据留在受控网络。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "d-hybrid",
+      "type": "deploys-to",
+      "reason": "开放权重可部署在组织控制的云 GPU / 私有租户中，通过批准网络和数据分类管理请求，不等同于任意闭源 API。"
+    },
+    {
+      "source": "a-looped-transformer",
+      "target": "g-guide",
+      "type": "guided-by",
+      "reason": "本篇遵循先核实论文和模型卡、区分作者数据与独立推导、再做部署实验和知识图谱连接的研究流程。"
     }
   ]
 }

@@ -1148,5 +1148,87 @@
     "scope": "公开论文 v1 的协议可读；五 Reader、九任务与 56.08 分为作者实验，尚未由本站独立复现。示例是合成教学，不冒充官方系统图。On-prem 需本地 Agent/Reader；受控 Hybrid 需合规网关。图为公开资料的独立工程抽象。",
     "source": "AutoRAGBench (2026-11-19)",
     "sourceUrl": "https://arxiv.org/abs/2611.25582"
+  },
+  {
+    "id": "a-looped-transformer",
+    "path": "2026-12-01-looped-transformer-serving-map.html",
+    "title": "Looped Transformer：共享层重复计算，成本转移到哪里？",
+    "problem": "模型想增加计算深度时，可以增加不同层，也可以重复运行同一组共享层；两种方案的参数、计算、缓存和批处理成本并不相同。",
+    "example": "合成教学例子：标准 14 层模型保存并执行 14 个不同 Block；循环模型使用 2 个前缀层、2 个共享层执行 5 轮、2 个后缀层，仍执行 14 次 Block，但只保存 6 个不同 Block。这不是论文实测。",
+    "before": {
+      "label": "传统堆叠 Transformer",
+      "shortLabel": "每层各有一套权重",
+      "summary": "增加计算深度时，继续堆叠新的 Transformer 层；权重、执行和注意力缓存通常一起增加。",
+      "steps": [
+        {
+          "title": "增加层数",
+          "brief": "每增加一层，就增加一套不同权重。",
+          "detail": "标准 decoder 的每个 block 使用自己的 attention 与 FFN 参数。增加层数会增加权重存储，也增加前向执行次数。",
+          "focus": false
+        },
+        {
+          "title": "参数与执行一起增长",
+          "brief": "模型更深，计算也更多。",
+          "detail": "若保持宽度和上下文不变，新增 block 会同时增加 unique parameters 和执行深度；不能只看参数量判断端到端成本。",
+          "focus": false
+        },
+        {
+          "title": "按注意力层保存 KV",
+          "brief": "每个注意力层都有自己的缓存状态。",
+          "detail": "Decode 时每层的 K/V 来自该层隐藏状态。上下文、并发和 KV heads 决定缓存占用。",
+          "focus": false
+        },
+        {
+          "title": "统一深度批处理",
+          "brief": "同一 batch 通常执行相同层数。",
+          "detail": "固定层数容易用常规连续批处理；请求间的主要差异来自序列长度、输出长度和资源需求。",
+          "focus": false
+        }
+      ]
+    },
+    "after": {
+      "label": "共享层循环计算",
+      "shortLabel": "同一组权重重复执行",
+      "summary": "把模型拆成前缀、共享核心和后缀；同一组核心层多次运行，再通过反馈、缓存和调度策略控制额外成本。",
+      "steps": [
+        {
+          "title": "划分循环核心",
+          "brief": "只选择一段层共享权重。",
+          "detail": "常见结构是 prefix → shared core × R → coda。保存的不同层数为 P+K+C，执行层数为 P+R×K+C。",
+          "focus": true
+        },
+        {
+          "title": "重复执行共享权重",
+          "brief": "省下的是不同权重，不是执行次数。",
+          "detail": "同一核心层每轮都会再次计算。MoE 循环模型还要把每轮被选中专家的 active parameters 计入每 token 计算。",
+          "focus": true
+        },
+        {
+          "title": "控制状态如何更新",
+          "brief": "门控、深度注意力和插值反馈各不相同。",
+          "detail": "Loopback 读取独立 block updates；ARLoop 选择深度历史；RLT 插值旧状态与预测；SenseNova 使用两条 mHC 残差流。它们不是同一个算法。",
+          "focus": true
+        },
+        {
+          "title": "选择 KV 缓存策略",
+          "brief": "每轮独立缓存或经过验证后共享。",
+          "detail": "每轮隐藏状态不同，K/V 通常也不同。Ouro、Loop-Count 和 GLM-5.4 分别报告了不同的 cache-sharing 设计，不能跨模型照搬。",
+          "focus": true
+        },
+        {
+          "title": "按循环深度调度",
+          "brief": "不同 token 退出时要重建 batch。",
+          "detail": "动态 R 会让 token 分别进入 core 或 coda。CDB 通过 stage scheduling、KV slot 回收和 lookahead gate 减少 GPU 空槽。",
+          "focus": true
+        }
+      ]
+    },
+    "keyPoint": "循环让模型用同一组层重复计算，省的是不同权重，不是执行次数。",
+    "change": "最重要的改变：把“模型有多少层”拆成“保存多少套不同权重”和“每个 token 实际执行多少轮”，并把 KV 与动态批处理作为架构的一部分。",
+    "benefit": "在相近参数存储预算下增加有效计算深度；若训练、反馈和缓存策略匹配，可能改善 latent reasoning 或单位参数能力。",
+    "cost": "重复计算仍消耗 FLOPs 与 HBM 带宽；KV 可能按轮增加；动态退出要求深度感知调度；latent computation 也可能降低可见 CoT 的可监控性。",
+    "scope": "基于 Universal Transformer、Ouro、Inkling 2 Mini、SenseNova Loop-9B、GLM-5.4、ARLoop、Loopback、RLT、Loop-Count 与 CDB 的公开资料形成的独立工程抽象，不是任何厂商的官方结构图，也不是一个联合模型。",
+    "source": "多篇论文、模型卡和开源 Serving 实现（2018–2026）",
+    "sourceUrl": "https://arxiv.org/abs/2611.07226"
   }
 ]

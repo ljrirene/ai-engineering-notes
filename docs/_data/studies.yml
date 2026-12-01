@@ -1,3 +1,26 @@
+- id: a-looped-transformer
+  priority: "conditional"
+  why_priority: "循环深度是正在出现的模型架构方向，直接关联参数效率、推理成本、KV Cache 与 Serving 设计；但生产引擎支持和跨模型公平评测仍不成熟，值得深读与跟踪，不应默认视为生产架构。"
+  date: "2026-12-01"
+  title: "Looped Transformer：共享权重如何换来更深计算，代价转移到哪里？"
+  topic: "模型架构与推理系统"
+  purpose: "增加 Transformer 计算深度可以堆叠新层，也可以重复执行共享层；两者在参数、计算、KV Cache 和批处理上的成本不同。"
+  takeaway: "你会学会拆分 unique parameters、执行深度、active parameters 和 KV 容量，并判断循环模型在 On-prem 与 Controlled Hybrid 中的部署条件。"
+  contribution_type: "跨来源工程综合"
+  contributions:
+    - "建立参数存储、执行深度、每 token 激活计算和 KV Cache 的分离核算框架，避免把权重共享误读成计算量同步下降。"
+    - "比较 Inkling 2 Mini、SenseNova Loop-9B、GLM-5.4、Ouro，以及 ARLoop、Loopback、Rectified、Loop-Count、LOTUS 和 CDB 的不同机制。"
+    - "把循环深度、残差反馈、KV 共享、动态批处理和请求级缓存安全映射到单卡与受控多 GPU Serving。"
+  innovation: "本篇不提出新算法；新增价值是把循环模型的参数共享、深度记忆、训练调度、KV 策略和 Serving 调度拆成独立设计轴，并明确它们的依赖关系与成本转移。"
+  innovation_boundary: "不是单篇论文或厂商联合架构。Universal Transformer 已研究共享深度；ARLoop、Loopback、RLT、LOTUS、Loop-Count 与 CDB 分别解决不同子问题。厂商 Benchmark 和论文结果均未由本站独立复现；GLM-5.4 旗舰权重截至研究日未公开。"
+  url: "/notes/2026/12/2026-12-01-looped-transformer-serving/"
+  visual: "/interactive/2026-12-01-looped-transformer-serving-map.html"
+  related:
+    - id: a-paged-experts
+      why: "两篇都涉及有限 GPU 显存与权重搬运；Paged Experts 管理 MoE 专家权重驻留，Looped Transformer 复用层并重复计算，两者在循环 MoE 中可能互相影响，但不是同一种优化。"
+    - id: a-replayssm
+      why: "两篇都研究用计算换内存带宽；ReplaySSM 重放输入以减少 SSM 状态写回，Looped Transformer 重复执行共享层并处理每轮隐藏状态和 KV，两者的状态对象不同，不能直接套用缓存策略。"
+
 - id: a-autoragbench
   priority: "core"
   why_priority: "开放代码 RAG 开发、隐藏评测与过拟合归因是可迁移的 Agent/ML Systems 技能；论文有源码但没有本站独立 H800 复现，本篇为用户指定提前发布。"

@@ -4,6 +4,41 @@ title: 选题筛选与历史记录
 permalink: /selection-history/
 ---
 
+
+## 2026-12-01：Looped Transformer / Recurrent-Depth Transformer（一次性指定专题）
+
+本期广搜后，对 **15 个不同候选方向**做初筛，并对 5 组最有竞争力材料做机制级核查。主题是跨来源工程综合，不是一篇新论文，也不把厂商模型拼成统一架构。字典序仍按岗位迁移价值、技术机制与可复现性、时间新鲜度、可核查社区讨论排序。
+
+**广搜方向（15 项）**：Inkling 2 Mini、SenseNova Loop-9B、GLM-5.4、ByteDance Ouro、Huginn、Universal Transformer、LOTUS、ARLoop、Loopback Transformer、Rectified Looped Transformer、Loop-Count Schedules、Continuous Depth Batching、Mixture-of-Recursions、vLLM/SGLang/LightLLM 的模型适配与 PR、Looped MoE / Attention Residuals。另检查了 OpenAI、Anthropic、Google、Meta、Microsoft Research、Hugging Face、Cerebras、Cloudflare、Together、Fireworks、Baseten、Modal 等模型和 Infra 信息入口；没有找到比下列材料更符合“循环深度”主题、且具备同等一手机制证据的近期替代项。不是 15 篇论文都在过去 14 天发布：基础论文和 Serving 研究按机制需要纳入。
+
+| 进入重点比较的候选 | 一手来源与原始日期 | 进入/落选原因 |
+|---|---|---|
+| **Inkling 2 Mini** | [Thinking Machines 模型卡](https://thinkingmachines.ai/model-card/inkling-2-mini/)，2026-11-20；[官方公告](https://thinkingmachines.ai/news/) | 作为近期开放权重产品入选。24 层、12 层循环三次、MoE active parameters、1M context、量化和本地 Serving 信息完整；但模型卡自报评测不等于独立对照，不能单独代表整个领域。 |
+| **SenseNova-Loop-9B** | [官方仓库](https://github.com/OpenSenseNova/SenseNova-Loop)，2026-11-17；AWQ/GGUF 11-18 更新 | 入选作为另一种开放权重产品。32 层/56 次执行、mHC、Hybrid Attention、缓存估算和 vLLM/SGLang PR 可查；但引擎支持分支化、版本兼容和多模态路径仍需单独验证。 |
+| **GLM-5.4 Loop Transformer** | [Z.ai 公告](https://z.ai/blog/glm-5.4)，2026-11-23 | 入选作厂商架构对照。28/78 层共享两次、per-token gate、稀疏 KV 复用是有价值的一手描述；但旗舰权重和标准 API 尚未公开，30B 等参数消融不能替代旗舰独立 Benchmark，因此不是 On-prem 目标。 |
+| **Loop-Count Schedules** | [arXiv:2611.29704](https://arxiv.org/abs/2611.29704)，2026-11-22；[代码与权重](https://github.com/kvoyager/gatedloop-transformer) | 入选训练机制对照。46M–110M、2B tokens、单 RTX 5080、13 组实验和逐轮 gate traces 可复查；但规模较小，且不同采样范围同时改变下界、上界和均值，因果解释需谨慎。 |
+| **ARLoop / Loopback / Rectified Looped Transformer** | [ARLoop](https://arxiv.org/abs/2611.05234)，2026-11-03；[Loopback](https://arxiv.org/abs/2611.07226)，2026-11-04；[Rectified](https://arxiv.org/abs/2611.16265)，2026-11-12 | 合并为一个研究候选组而不是一篇共同论文：分别改变深度残差读取、更新记忆接口、循环反馈轨迹。它们有公开论文，ARLoop 与 Loopback 有代码；但各自解决不同子问题，单独任何一篇都不足以覆盖模型到 Serving 的全链路。 |
+
+**纳入背景但未作为本期主候选**：
+
+- [Ouro](https://ouro-llm.github.io/)（2025-10-29）：大规模预训练、学习退出和 KV 共享的开放权重基线；vLLM 原生支持在 v0.26.0 后被移除，仍值得作为历史与部署教训。
+- [LOTUS / Microsoft Research](https://www.microsoft.com/en-us/research/publication/bridging-the-gap-between-latent-and-explicit-reasoning-with-looped-transformers/)（2026-06-30）：有 3B 数学任务与 H100 latency 实验，但目标是 latent CoT 监督，不是通用模型 Serving 架构。
+- [Continuous Depth Batching](https://kschwethelm.github.io/continuous-depth-batching/)（arXiv 2026-08）：直接研究 token 级动态退出如何高效共批，属于重要的 Serving 前置机制。
+- [Universal Transformer](https://arxiv.org/abs/1807.03819)（2018/2019）：证明共享权重递归深度有历史基础，不把它包装成 2026 年的新发明。
+- Mixture-of-Recursions、Huginn、looped MoE 与 Attention Residuals 用于界定技术边界；SSM recurrence / ReplaySSM 用于辨别不同状态对象。
+
+**社区讨论核验**：Hacker News 对 Inkling 2 Mini 的帖子显示 1,491 points / 297 comments；GLM-5.4 帖子显示 1,189 points / 387 comments。Reddit 上有对 Inkling 本地 Harness、KV memory 和能力的分歧反馈，也有 SenseNova 本地运行展示。它们只能说明开发者关注与实际部署问题，不能作为模型性能证据或“行业共识”。
+
+**本期选择理由**：循环深度直接关联顶尖 AI Engineering / ML Systems 的参数效率、推理成本、KV 管理、动态批处理、Kernel 兼容和可观测性；近期已有两款开放权重模型、一款厂商闭源旗舰以及多篇可核查研究，足以形成同一技术主题的完整对照。只写某个产品会漏掉系统成本，只写某篇论文又无法回答部署问题，因此选一篇跨来源工程综合。
+
+**On-prem / Controlled Hybrid 合并方式**：同一篇文章中，On-prem 讨论权重、KV、日志和评测数据留在本地 GPU；Controlled Hybrid 讨论权重在组织控制的私有租户/云 GPU 中运行、网络与数据分类受控。没有把纯外部闭源 API-only 当成用户当前部署路径；GLM-5.4 因无公开权重而仅作厂商架构对照。
+
+**旧文与图谱回查**：逐一检查原有 16 篇正文、16 个 studies 元数据、16 个 Graph article、16 个 visual lessons、16 个 QA documents、156 个引用片段和 37 道旧题。确认 Paged Experts（权重驻留）、ReplaySSM（SSM 状态写回）和 KVGuard（请求级 KV block ownership）职责不同，分别建立有理由的关系边；没有把它们机械串成一个系统。未修改 Guide 分类和共享视觉模板，因此不触发全库方法论重构。首页与归档继续由 studies.yml 数据源渲染，不覆盖硬编码模板。
+
+**QA 与导航更新**：新增文章真实 Markdown 分章节片段；保留全部旧文 corpus chunks；新增 3 道机制 / 系统设计题；检查文章 ID、图谱节点、lesson、wrapper、questions.doc、documents.id 与内部 URL 一致。Study QA 仍是无模型 API 的出处片段检索和固定题库，不宣称真实语义评分。
+
+
+
 ## 2026-11-23：交互教程旧方法与新方法同时展示（全库更新）
 
 读者明确要求每篇的旧方法和新方法同时出现，而非切换 tab 后只能看到其中一方。**本次是可视化 UI 维护，不是新增论文，不改变每三天选题节奏。**

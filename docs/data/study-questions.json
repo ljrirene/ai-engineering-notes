@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-11-23",
+  "updatedAt": "2026-12-01",
   "disclaimer": "Manually curated from public research notes. Keyword coverage is NOT semantic assessment.",
   "questions": [
     {
@@ -1159,6 +1159,97 @@
           "审计"
         ]
       ]
+    },
+    {
+      "id": "q-looped-01",
+      "doc": "a-looped-transformer",
+      "level": "机制",
+      "difficulty": "中",
+      "q": "一个结构写成 [P → K×R → C]。怎样计算保存的不同 Transformer 层数与每个 token 的执行层数？为什么参数量下降不能直接推出推理 FLOPs 同比例下降？",
+      "hint": "分别计算 P+K+C 与 P+R×K+C，再区分权重集合大小和重复执行次数。",
+      "answer": "保存的不同层数是 P+K+C，因为共享核心 K 只保存一份；执行层数是 P+R×K+C，因为核心每个 token 要执行 R 轮。共享只减少 unique parameters，不会自动减少核心每轮的矩阵计算、注意力和权重读取，因此必须单独测执行 FLOPs、带宽和 KV。",
+      "terms": [
+        [
+          "共享权重",
+          "unique parameters",
+          "参数复用"
+        ],
+        [
+          "执行深度",
+          "executed layers",
+          "recurrent depth"
+        ],
+        [
+          "计算量",
+          "FLOPs",
+          "active parameters"
+        ]
+      ],
+      "trap": "把 P+K+C 当成实际执行层数，或者把 R 轮计算当作只执行一轮。"
+    },
+    {
+      "id": "q-looped-02",
+      "doc": "a-looped-transformer",
+      "level": "系统设计",
+      "difficulty": "高",
+      "q": "循环块每轮看到的隐藏状态不同。为什么不能因为权重共享就默认复用同一份 KV Cache？请比较每轮独立 KV、第一轮 KV 向后复用和只保留最后一轮 KV 的风险。",
+      "hint": "K/V 是由当前层输入隐藏状态投影得到的；共享参数不代表不同轮的输入相同。",
+      "answer": "每轮隐藏状态不同，Q/K/V 投影通常也不同，所以每轮 K/V 不天然等价。独立缓存保留完整语义但内存随轮数增加；第一轮缓存向后复用可减少投影与缓存，却让后续轮使用不再对应当前状态的 K/V；只保留最后一轮缓存可显著节省空间，但必须验证模型训练是否允许这种语义。每种策略都要在目标上下文、任务和引擎版本下测质量、KV memory 与 latency。",
+      "terms": [
+        [
+          "KV Cache",
+          "key value",
+          "注意力缓存"
+        ],
+        [
+          "隐藏状态",
+          "hidden state",
+          "循环状态"
+        ],
+        [
+          "缓存共享",
+          "cache sharing",
+          "static KV"
+        ],
+        [
+          "质量代价",
+          "accuracy",
+          "perplexity"
+        ]
+      ],
+      "trap": "认为 KV 是权重的副产物，只要权重相同就能跨轮复用；或把某个模型的缓存实验推广到所有 Loop 模型。"
+    },
+    {
+      "id": "q-looped-03",
+      "doc": "a-looped-transformer",
+      "level": "系统设计",
+      "difficulty": "高",
+      "q": "如果每个 token 可以在不同循环轮数退出，为什么普通连续批处理会出现效率问题？一个深度感知 Serving scheduler 至少要管理哪些状态？",
+      "hint": "区分仍在 core 的 token、已经退出要运行 coda 的 token、新进入 prelude 的 token，以及它们各自的 KV slot。",
+      "answer": "同一 batch 内 token 的 forward path 不再相同：未退出 token 要继续 core，已退出 token 要进入 coda，新 token 需要 prefill/prelude。普通统一 forward batch 可能让不同阶段互相等待或留下 GPU 空槽。调度器需要 stage queues、退出预测、batch refill、KV 深度元数据、已退出 token 的缓存槽位回收和正确的 last-exited/shared-cache 语义，并同时监控每轮退出比例、batch occupancy、KV 使用和端到端延迟。",
+      "terms": [
+        [
+          "动态循环",
+          "dynamic depth",
+          "early exit"
+        ],
+        [
+          "连续批处理",
+          "continuous batching",
+          "batch refill"
+        ],
+        [
+          "阶段调度",
+          "stage scheduling",
+          "CDB"
+        ],
+        [
+          "KV 槽位",
+          "KV slots",
+          "cache manager"
+        ]
+      ],
+      "trap": "只在模型 forward 里加 if/else，却没有处理不同深度的 token 如何重新合批和回收缓存。"
     }
   ]
 }
