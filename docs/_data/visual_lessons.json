@@ -1152,7 +1152,7 @@
   {
     "id": "a-looped-transformer",
     "path": "2026-12-01-looped-transformer-serving-map.html",
-    "title": "Looped Transformer：共享层重复计算，KV 如何不随轮数增长？",
+    "title": "Looped Transformer：共享权重如何换来更深计算，代价转移到哪里？",
     "problem": "循环模型用同一组层重复计算时，参数量不会按轮数增长，但每轮可能产生新的 KV Cache，压低并发；关键是怎样在不损害长上下文质量的前提下共享缓存。",
     "example": "例子：一个 12 层 CED 模型只让稀疏 encoder 层生成 global KV，并把 L2–5 作为循环核心。若训练使核心状态收敛，后续 token 的不同循环轮次可以读取历史 token 的最后一轮 KV。这个例子用于解释结构，不是论文测量值。",
     "before": {

@@ -49,3 +49,10 @@ Git commit 只证明代码进入 main，不等于 GitHub Pages 已部署。Pages
 - Study QA 从真实 Markdown 增补 4 个片段和 3 道题；总计 17 个 documents、194 个 chunks、43 道题。旧文索引与旧题未删除。
 - studies.yml 的 purpose/takeaway、贡献/创新边界和 related 说明同步修订；首页、归档继续从统一 studies.yml 渲染。未修改 Guide、共享 Layout、首页或归档模板。
 
+
+
+## 导航文案与历史计数同步（2026-12-01）
+
+对知识关系图、研究问答、归档和学习指南做了页面文案回查：将“Connecting the Dots / 知识星图”等不具功能信息的名称改为“知识关系图”，将图谱统计从旧的 12 篇 / 53 节点更新为 17 篇 / 77 节点；将 Study QA 的静态进度数更新为 43 道题。同步修正图谱 JS 的动态计数和关联概念标题，避免加载前后出现不同语言或旧计数。
+
+本次只调整名称、说明和当前数据计数，不改变 Guide 的阅读步骤、研究分类、图谱 schema 或 QA 评估边界。复核 16 篇历史正文与本篇新文的导航/元数据映射；17 个 visual wrapper、17 个 Graph article、17 个 QA documents、194 个 chunks、43 个 questions 均保持一致。文章标题、visual lesson、wrapper 和 QA document 标题已统一。
